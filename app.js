@@ -113,32 +113,33 @@
   }
 
   // ---------------- 탭 1: 비서실 지시 ----------------
-  const officeLog = JSON.parse(SS.getItem("office_log") || "[]"); // [{id, message, target, reply}]
-  const saveOffice = () => SS.setItem("office_log", JSON.stringify(officeLog.slice(-50)));
+  // 비서실 지시 기록은 서버 피드(channel=web)에서 불러온다 → 새 창·다른 기기에서도 그대로 보임
+  let officeItems = [];
 
   function renderOffice() {
     const list = $("office-list");
+    const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     list.textContent = "";
-    if (!officeLog.length) {
-      const p = el("p", "empty muted", "지시를 보내면 답변이 여기에 표시돼요. (25초마다 확인)");
-      list.append(p);
+    if (!officeItems.length) {
+      list.append(el("p", "empty muted", "지시를 보내면 답변이 여기에 표시돼요. (25초마다 확인)"));
       return;
     }
-    for (const it of officeLog) {
-      const card = el("div", "office-card" + (it.reply ? "" : " pending"));
-      const p = PEOPLE[it.target] || PEOPLE.muse;
-      card.append(el("div", "q", "나 → " + (it.to === "all" ? "📢 모두에게" : p.name) + ": " + it.message));
+    for (const it of officeItems) {
+      const done = it.status === "done";
+      const card = el("div", "office-card" + (done ? "" : " pending"));
+      const p = PEOPLE[who(it.source)];
+      card.append(el("div", "q", "나 → " + (it.group_id ? "📢 모두에게" : p.name) + ": " + it.message));
       card.append(el("div", "who", p.icon + " " + p.name));
-      card.append(el("div", "a", it.reply || "답변을 기다리는 중…"));
-      if (it.sent_at) {
-        let t = "보냄 " + fmtTime(it.sent_at);
-        if (it.replied_at) t += " · 답변 " + fmtTime(it.replied_at) + " (" + fmtElapsed(it.sent_at, it.replied_at) + " 걸림)";
-        card.append(el("div", "time", t));
-      }
+      card.append(el("div", "a", done ? it.reply : "답변을 기다리는 중…"));
+      let t = "보냄 " + fmtTime(it.created_at);
+      if (done) t += " · 답변 " + fmtTime(it.replied_at) + " (" + fmtElapsed(it.created_at, it.replied_at) + " 걸림)";
+      card.append(el("div", "time", t));
       list.append(card);
     }
-    list.scrollTop = list.scrollHeight;
+    if (nearBottom || officeFirstRender) list.scrollTop = list.scrollHeight;
+    officeFirstRender = false;
   }
+  let officeFirstRender = true;
 
   async function sendOffice(e) {
     e.preventDefault();
@@ -149,14 +150,13 @@
     const btn = e.submitter || e.target.querySelector(".send");
     btn.disabled = true;
     try {
-      const { items } = await api("/api/muse-chat/send", {
+      await api("/api/muse-chat/send", {
         method: "POST",
         body: JSON.stringify({ message, target, channel: "web", meeting_turns: 1 }),
       });
-      for (const it of items) officeLog.push({ id: it.id, message, target: who(it.source), to: target, reply: null, sent_at: it.created_at });
-      saveOffice();
       input.value = "";
-      renderOffice();
+      officeFirstRender = true;
+      await pollOffice();
     } catch (err) {
       if (err.message !== "unauthorized") alert("보내지 못했어요: " + err.message);
     } finally {
@@ -166,26 +166,12 @@
 
   async function pollOffice() {
     try {
-      const { items } = await api("/api/muse-chat/replies");
-      const mine = new Map(officeLog.map((x) => [x.id, x]));
-      const ackIds = [];
-      for (const it of items) {
-        if (inRoom(it)) continue; // 채팅방 몫은 채팅방에서 처리
-        let entry = mine.get(it.id);
-        if (!entry) { // 다른 탭/창에서 보낸 지시도 표시
-          entry = { id: it.id, message: it.message, target: who(it.source), reply: null, sent_at: it.created_at };
-          officeLog.push(entry);
-        }
-        entry.reply = it.reply;
-        entry.sent_at = entry.sent_at || it.created_at;
-        entry.replied_at = it.replied_at;
-        ackIds.push(it.id); // 화면에 띄우면 즉시 ack
-      }
-      if (ackIds.length) {
-        saveOffice();
-        renderOffice();
-        await api("/api/muse-chat/ack", { method: "POST", body: JSON.stringify({ ids: ackIds }) });
-      }
+      const { items } = await api("/api/agent-chat/feed");
+      officeItems = items.filter((i) => !inRoom(i));
+      renderOffice();
+      // 화면에 띄운 완료 답변은 즉시 확인 처리(ack)
+      const ackIds = officeItems.filter((i) => i.status === "done" && !i.acked).map((i) => i.id);
+      if (ackIds.length) await api("/api/muse-chat/ack", { method: "POST", body: JSON.stringify({ ids: ackIds }) });
     } catch (_) { /* 다음 주기에 재시도 */ }
   }
 
@@ -392,7 +378,6 @@
   }));
 
   renderRoomControls();
-  renderOffice();
   initLogin();
   if (SS.getItem("session_token")) showApp();
 })();
