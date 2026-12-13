@@ -13,6 +13,10 @@
     pickle: { name: "피클AI", icon: "🥒" },
   };
   const who = (source) => (source === "pickle" ? "pickle" : "muse");
+  const targetName = (t) => (t === "all" ? "모두(뮤즈·피클)" : PEOPLE[t].name);
+  // 항목을 보낸 화면: web(비서실 지시) / agent-room(채팅방). 예전 항목은 source로 추정
+  const channelOf = (i) => i.channel || (i.source === "web" ? "web" : "agent-room");
+  const inRoom = (i) => channelOf(i) === "agent-room";
   const MEETING_HEAD = /^\[자동 회의 \d+\/\d+\]\s*주제:\s*/;
 
   let officeTimer = null;
@@ -122,8 +126,9 @@
     }
     for (const it of officeLog) {
       const card = el("div", "office-card" + (it.reply ? "" : " pending"));
-      card.append(el("div", "q", "나 → " + PEOPLE[it.target].name + ": " + it.message));
-      card.append(el("div", "who", PEOPLE[it.target].icon + " " + PEOPLE[it.target].name));
+      const p = PEOPLE[it.target] || PEOPLE.muse;
+      card.append(el("div", "q", "나 → " + (it.to === "all" ? "📢 모두에게" : p.name) + ": " + it.message));
+      card.append(el("div", "who", p.icon + " " + p.name));
       card.append(el("div", "a", it.reply || "답변을 기다리는 중…"));
       list.append(card);
     }
@@ -139,11 +144,11 @@
     const btn = e.submitter || e.target.querySelector(".send");
     btn.disabled = true;
     try {
-      const { item } = await api("/api/muse-chat/send", {
+      const { items } = await api("/api/muse-chat/send", {
         method: "POST",
         body: JSON.stringify({ message, target, channel: "web", meeting_turns: 1 }),
       });
-      officeLog.push({ id: item.id, message, target, reply: null });
+      for (const it of items) officeLog.push({ id: it.id, message, target: who(it.source), to: target, reply: null });
       saveOffice();
       input.value = "";
       renderOffice();
@@ -160,10 +165,10 @@
       const mine = new Map(officeLog.map((x) => [x.id, x]));
       const ackIds = [];
       for (const it of items) {
-        if (it.source !== "web" || it.meeting_id) continue; // 채팅방 몫은 채팅방에서 처리
+        if (inRoom(it)) continue; // 채팅방 몫은 채팅방에서 처리
         let entry = mine.get(it.id);
         if (!entry) { // 다른 탭/창에서 보낸 지시도 표시
-          entry = { id: it.id, message: it.message, target: "muse", reply: null };
+          entry = { id: it.id, message: it.message, target: who(it.source), reply: null };
           officeLog.push(entry);
         }
         entry.reply = it.reply;
@@ -196,10 +201,12 @@
     $("room-target").hidden = meeting;
     $("room-hint").textContent = meeting
       ? `뮤즈 → 피클 → 뮤즈 … 순서로 ${room.turns}턴 동안 회의해요 (약 ${Math.round(room.turns * 2.5)}분). 마지막 턴이 끝나면 자동으로 멈춰요.`
-      : `${PEOPLE[room.target].name}에게 한 번 질문해요.`;
+      : room.target === "all"
+        ? "뮤즈와 피클에게 같은 질문을 따로 보내요. 각자 답해요 (회의처럼 이어받지 않아요)."
+        : `${PEOPLE[room.target].name}에게 한 번 질문해요.`;
     $("room-input").placeholder = meeting
       ? `회의 주제를 입력하세요 (${room.turns}턴 자동 회의)`
-      : `${PEOPLE[room.target].name}에게 물어볼 내용을 입력하세요`;
+      : `${targetName(room.target)}에게 물어볼 내용을 입력하세요`;
   }
 
   async function sendRoom(e) {
@@ -237,7 +244,7 @@
       renderChat();
       // 채팅방에 표시된 완료 답변은 확인 처리 (서버가 오래된 기록을 정리할 수 있도록)
       const ackIds = items
-        .filter((i) => i.status === "done" && !i.acked && (i.source !== "web" || i.meeting_id))
+        .filter((i) => i.status === "done" && !i.acked && inRoom(i))
         .map((i) => i.id);
       if (ackIds.length) await api("/api/muse-chat/ack", { method: "POST", body: JSON.stringify({ ids: ackIds }) });
     } catch (_) { /* 다음 주기 */ }
@@ -249,7 +256,8 @@
     chat.textContent = "";
     const visible = room.items.filter((i) => !room.clearedAt || i.created_at > room.clearedAt);
     // 웹 지시 탭의 1회 질문(source=web)은 채팅방에 섞지 않는다
-    const shown = visible.filter((i) => i.source !== "web" || i.meeting_id);
+    const shown = visible.filter(inRoom);
+    const seenGroups = new Set();
 
     if (!shown.length) {
       chat.append(el("p", "empty muted", "아직 대화가 없어요. 아래에서 질문하거나 자동 회의를 시작해 보세요."));
@@ -270,14 +278,19 @@
       } else {
         // 내 메시지: 1턴 머리말은 떼고 주제 원문만
         const text = isMeeting ? (it.topic || it.message.replace(MEETING_HEAD, "")) : it.message;
-        chat.append(bubble("me", text, isMeeting ? `🤝 ${m}턴 회의 시작` : `→ ${PEOPLE[responder].name}`, it.created_at));
+        // '모두에게'는 내 말풍선을 한 번만 보여 준다
+        if (!it.group_id || !seenGroups.has(it.group_id)) {
+          if (it.group_id) seenGroups.add(it.group_id);
+          const label = isMeeting ? `🤝 ${m}턴 회의 시작` : it.group_id ? "📢 모두에게" : `→ ${PEOPLE[responder].name}`;
+          chat.append(bubble("me", text, label, it.created_at));
+        }
       }
       if (it.status === "done") {
         chat.append(bubble(responder, it.reply, badge, it.replied_at));
       }
     }
 
-    const waiting = room.items.some((i) => i.status === "pending" && (i.source !== "web" || i.meeting_id));
+    const waiting = room.items.some((i) => i.status === "pending" && inRoom(i));
     const status = $("status");
     status.textContent = waiting ? "다음 답변을 기다려요" : "";
     status.classList.toggle("waiting", waiting);
