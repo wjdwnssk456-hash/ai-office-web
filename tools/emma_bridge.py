@@ -10,6 +10,8 @@
   RELAY_SHARED_KEY   비서실 공용 키 (채팅·코드에 적지 말 것)
 선택
   EMMA_CMD           Emma로 보내는 명령 (기본: "emma send --to {agent}"; 메시지는 맨 뒤에 붙음)
+                     메시지 자리를 정하려면 {message} 사용. 예: "emma send --to {agent} --message {message}"
+  EMMA_STDIN         1이면 메시지를 표준입력으로 전달
   EMMA_DEFAULT_AGENT 업무 앞에 @이름이 없을 때 받을 에이전트 (기본: claude)
   EMMA_AGENTS        @이름으로 고를 수 있는 에이전트 (기본: claude,gpt,gemini,claude-desktop)
   POLL_SEC           확인 주기 초 (기본: 60)
@@ -77,18 +79,31 @@ def build_message(item, task):
 
 
 def send_to_emma(agent, text, dry_run):
-    cmd = shlex.split(os.environ.get("EMMA_CMD", "emma send --to {agent}").format(agent=agent), posix=(os.name != "nt"))
+    """EMMA_CMD 안에 {message}가 있으면 그 자리에, EMMA_STDIN=1이면 표준입력으로, 아니면 맨 뒤에 메시지를 넣는다."""
+    template = os.environ.get("EMMA_CMD", "emma send --to {agent}")
+    parts = shlex.split(template, posix=(os.name != "nt"))
+    use_stdin = os.environ.get("EMMA_STDIN", "") == "1"
+    cmd = []
+    placed = False
+    for part in parts:
+        if "{message}" in part:
+            cmd.append(part.replace("{message}", text).replace("{agent}", agent))
+            placed = True
+        else:
+            cmd.append(part.replace("{agent}", agent))
+    if not placed and not use_stdin:
+        cmd.append(text)
     exe = shutil.which(cmd[0])  # Windows의 emma.cmd 등도 찾기
     if not exe and cmd[0] == "emma":
         local = Path.home() / ".local" / "bin" / "emma"  # Emma 기본 설치 위치 (Linux/WSL)
         exe = str(local) if local.exists() else None
     if not exe:
         raise RuntimeError(f"'{cmd[0]}' 명령을 찾을 수 없어요. EMMA_CMD를 확인하세요.")
-    full = [exe] + cmd[1:] + [text]
+    full = [exe] + cmd[1:]
     if dry_run:
-        print("[dry-run]", full)
+        print("[dry-run]", full, "(메시지는 표준입력으로)" if use_stdin else "")
         return
-    r = subprocess.run(full, capture_output=True, text=True, timeout=120)
+    r = subprocess.run(full, input=text if use_stdin else None, capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RuntimeError(f"emma 명령 실패 (코드 {r.returncode}): {(r.stderr or r.stdout).strip()[:300]}")
 
