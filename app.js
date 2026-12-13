@@ -14,7 +14,9 @@
     emma: { name: "Emma(PC)", icon: "💻" },
   };
   const who = (source) => (source === "pickle" || source === "emma" ? source : "muse");
-  const targetName = (t) => (t === "all" ? "모두" : PEOPLE[t].name);
+  const targetName = (t) => (t === "all" ? "모두" : t === "duo" ? "뮤즈·피클" : PEOPLE[t].name);
+  const DUO_HINT = "뮤즈·피클에게만 같은 질문을 따로 보내요. 각자 답해요. (Emma 제외)";
+  const groupLabel = (it) => (it.group === "duo" ? "👥 뮤즈+피클" : "📢 모두에게");
   // 서버가 알려 주는 에이전트별 마지막 확인 시각 / 켜짐 여부
   let agentStatus = {};
   const emmaOnline = () => !!(agentStatus.emma && agentStatus.emma.online);
@@ -148,7 +150,7 @@
           key: it.id, ids: [it.id], kind: "single", status: st,
           who: [who(it.source)], title: it.message, reply: it.reply, conclusion: it.reply,
           created_at: it.created_at, replied_at: it.replied_at,
-          label: it.group_id ? "📢 모두에게" : channelOf(it) === "web" ? "업무 지시" : "채팅방",
+          label: it.group_id ? groupLabel(it) : channelOf(it) === "web" ? "업무 지시" : "채팅방",
         });
         continue;
       }
@@ -264,8 +266,8 @@
   function updateHints() {
     const t = (document.querySelector('input[name="office-target"]:checked') || {}).value;
     const h = $("office-hint");
-    h.hidden = t !== "emma" && t !== "all";
-    h.textContent = t === "emma" ? (emmaOnline() ? EMMA_HINT_ON : EMMA_HINT_OFF) : t === "all" ? ALL_HINT() : "";
+    h.hidden = t !== "emma" && t !== "all" && t !== "duo";
+    h.textContent = t === "emma" ? (emmaOnline() ? EMMA_HINT_ON : EMMA_HINT_OFF) : t === "all" ? ALL_HINT() : t === "duo" ? DUO_HINT : "";
     if (typeof renderRoomControls === "function" && room) renderRoomControls();
   }
 
@@ -361,6 +363,8 @@
       ? `뮤즈 → 피클 → 뮤즈 … 순서로 ${room.turns}턴 동안 회의해요 (약 ${Math.round(room.turns * 2.5)}분). 마지막 턴이 끝나면 자동으로 멈춰요.`
       : room.target === "all"
         ? ALL_HINT()
+        : room.target === "duo"
+        ? DUO_HINT
         : room.target === "emma"
           ? (emmaOnline() ? EMMA_HINT_ON : EMMA_HINT_OFF)
           : `${PEOPLE[room.target].name}에게 한 번 질문해요.`;
@@ -443,7 +447,7 @@
         // '모두에게'는 내 말풍선을 한 번만 보여 준다
         if (!it.group_id || !seenGroups.has(it.group_id)) {
           if (it.group_id) seenGroups.add(it.group_id);
-          const label = isMeeting ? `🤝 ${m}턴 회의 시작` : it.group_id ? "📢 모두에게" : `→ ${PEOPLE[responder].name}`;
+          const label = isMeeting ? `🤝 ${m}턴 회의 시작` : it.group_id ? groupLabel(it) : `→ ${PEOPLE[responder].name}`;
           chat.append(bubble("me", text, label, it.created_at));
         }
       }
