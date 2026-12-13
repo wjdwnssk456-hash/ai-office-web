@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AI 비서실</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- 로그인 게이트 -->
+  <section id="login" class="screen">
+    <div class="login-card">
+      <div class="logo">AI 비서실</div>
+      <p class="muted">메타 뮤즈 · 피클 AI와 한 방에서 일하기</p>
+      <div id="g-btn"></div>
+      <p id="login-msg" class="error" hidden></p>
+    </div>
+  </section>
+
+  <!-- 본 화면 -->
+  <section id="app" class="screen" hidden>
+    <header class="topbar">
+      <div class="brand">AI 비서실</div>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="office" role="tab">비서실 지시</button>
+        <button class="tab" data-tab="room" role="tab">에이전트 채팅방</button>
+      </nav>
+      <button id="logout" class="ghost">로그아웃</button>
+    </header>
+
+    <!-- 탭 1: 비서실 지시 -->
+    <main id="tab-office" class="tab-panel">
+      <div class="office-list" id="office-list">
+        <p class="empty muted">지시를 보내면 답변이 여기에 표시돼요. (25초마다 확인)</p>
+      </div>
+      <form id="office-form" class="composer">
+        <div class="target-row">
+          <span class="label">대상</span>
+          <label class="chip"><input type="radio" name="office-target" value="muse" checked><span>메타 뮤즈</span></label>
+          <label class="chip"><input type="radio" name="office-target" value="pickle"><span>피클AI</span></label>
+        </div>
+        <div class="input-row">
+          <textarea id="office-input" rows="2" maxlength="4000" placeholder="지시 내용을 입력하세요 (1회 질문)"></textarea>
+          <button type="submit" class="send">보내기</button>
+        </div>
+      </form>
+    </main>
+
+    <!-- 탭 2: 에이전트 채팅방 -->
+    <main id="tab-room" class="tab-panel" hidden>
+      <div class="room-tools">
+        <button id="room-clear" class="ghost small">정리</button>
+        <button id="room-undo" class="ghost small" hidden>되돌리기</button>
+        <span class="muted small">화면에서만 정리돼요</span>
+      </div>
+      <div class="chat" id="chat"></div>
+      <div class="status" id="status"></div>
+      <form id="room-form" class="composer">
+        <div class="mode-row">
+          <div class="toggle" role="radiogroup">
+            <button type="button" class="mode" data-mode="single">💬 1회 질문</button>
+            <button type="button" class="mode" data-mode="meeting">🤝 자동 회의</button>
+          </div>
+          <div class="pills" id="turn-pills">
+            <button type="button" class="pill" data-turns="4">4턴</button>
+            <button type="button" class="pill" data-turns="6">6턴</button>
+            <button type="button" class="pill" data-turns="8">8턴</button>
+          </div>
+          <div class="pills" id="room-target">
+            <button type="button" class="pill" data-target="muse">메타 뮤즈</button>
+            <button type="button" class="pill" data-target="pickle">피클AI</button>
+          </div>
+        </div>
+        <p class="hint muted small" id="room-hint"></p>
+        <div class="input-row">
+          <textarea id="room-input" rows="2" maxlength="4000"></textarea>
+          <button type="submit" class="send">보내기</button>
+        </div>
+      </form>
+    </main>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
