@@ -24,7 +24,7 @@
     <header class="topbar">
       <div class="brand">AI 비서실</div>
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="office" role="tab">비서실 지시</button>
+        <button class="tab active" data-tab="office" role="tab">업무 관리판</button>
         <button class="tab" data-tab="room" role="tab">에이전트 채팅방</button>
       </nav>
       <button id="logout" class="ghost">로그아웃</button>
@@ -32,8 +32,22 @@
 
     <!-- 탭 1: 비서실 지시 -->
     <main id="tab-office" class="tab-panel">
-      <div class="office-list" id="office-list">
-        <p class="empty muted">지시를 보내면 답변이 여기에 표시돼요. (25초마다 확인)</p>
+      <div class="board" id="office-list">
+        <div class="summary" id="board-summary"></div>
+        <div class="filters">
+          <div class="seg" id="filter-who">
+            <button type="button" data-who="all">전체</button>
+            <button type="button" data-who="muse">🎨 뮤즈</button>
+            <button type="button" data-who="pickle">🥒 피클</button>
+          </div>
+          <div class="seg" id="filter-status">
+            <button type="button" data-status="all">전체</button>
+            <button type="button" data-status="pending">⏳ 대기</button>
+            <button type="button" data-status="done">✅ 완료</button>
+            <button type="button" data-status="checked">☑️ 확인함</button>
+          </div>
+        </div>
+        <div class="tasks" id="board-tasks"></div>
       </div>
       <form id="office-form" class="composer">
         <div class="target-row">
@@ -43,7 +57,7 @@
           <label class="chip"><input type="radio" name="office-target" value="all"><span>📢 모두에게</span></label>
         </div>
         <div class="input-row">
-          <textarea id="office-input" rows="2" maxlength="4000" placeholder="지시 내용을 입력하세요 (1회 질문)"></textarea>
+          <textarea id="office-input" rows="2" maxlength="4000" placeholder="업무 지시를 입력하세요"></textarea>
           <button type="submit" class="send">보내기</button>
         </div>
       </form>

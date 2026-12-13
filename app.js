@@ -113,33 +113,141 @@
   }
 
   // ---------------- 탭 1: 비서실 지시 ----------------
-  // 비서실 지시 기록은 서버 피드(channel=web)에서 불러온다 → 새 창·다른 기기에서도 그대로 보임
-  let officeItems = [];
+  // ---------------- 탭 1: 업무 관리판 ----------------
+  // 서버 피드 전체를 '업무' 단위로 묶는다: 1회 질문 = 업무 1건, 자동 회의 = 회의 전체가 업무 1건
+  let feedItems = [];
+  const board = {
+    who: SS.getItem("board_who") || "all",
+    status: SS.getItem("board_status") || "all",
+    open: new Set(),
+  };
+
+  function buildTasks(items) {
+    const tasks = [];
+    const meetings = new Map();
+    for (const it of items) {
+      if (!it.meeting_id) {
+        const st = it.status === "pending" ? "pending" : it.checked ? "checked" : "done";
+        tasks.push({
+          key: it.id, ids: [it.id], kind: "single", status: st,
+          who: [who(it.source)], title: it.message, reply: it.reply,
+          created_at: it.created_at, replied_at: it.replied_at,
+          label: it.group_id ? "📢 모두에게" : channelOf(it) === "web" ? "업무 지시" : "채팅방",
+        });
+        continue;
+      }
+      let m = meetings.get(it.meeting_id);
+      if (!m) {
+        m = { key: it.meeting_id, ids: [], kind: "meeting", turns: [], who: ["muse", "pickle"],
+              title: it.topic, created_at: it.created_at, max: it.max_turns };
+        meetings.set(it.meeting_id, m);
+        tasks.push(m);
+      }
+      m.ids.push(it.id);
+      m.turns.push(it);
+    }
+    for (const m of meetings.values()) {
+      m.turns.sort((a, b) => a.turn_index - b.turn_index);
+      const last = m.turns[m.turns.length - 1];
+      const finished = last.status === "done" && last.turn_index >= m.max;
+      m.status = !finished ? "pending" : m.turns.every((t) => t.checked) ? "checked" : "done";
+      m.reply = m.turns.filter((t) => t.status === "done")
+        .map((t) => `[${t.turn_index}/${m.max}] ${PEOPLE[who(t.source)].name}: ${t.reply}`).join("\n\n");
+      m.replied_at = finished ? last.replied_at : null;
+      m.progress = finished ? `${m.max}턴 완료` : `${last.turn_index}/${m.max}턴 · ${PEOPLE[who(last.source)].name} 차례`;
+      m.label = "🤝 자동 회의";
+    }
+    return tasks.sort((a, b) => (a.created_at < b.created_at ? 1 : -1)); // 최신 업무가 위로
+  }
+
+  function renderSummary() {
+    const box = $("board-summary");
+    box.textContent = "";
+    for (const key of Object.keys(PEOPLE)) {
+      const mine = feedItems.filter((i) => who(i.source) === key);
+      const pending = mine.filter((i) => i.status === "pending").length;
+      const done = mine.filter((i) => i.status === "done");
+      const recent = done.slice(-20).map((i) => new Date(i.replied_at) - new Date(i.created_at)).filter((x) => x >= 0);
+      const avg = recent.length ? fmtElapsed(0, recent.reduce((a, b) => a + b, 0) / recent.length) : "-";
+      const lastAt = done.length ? done.reduce((a, b) => (a.replied_at > b.replied_at ? a : b)).replied_at : null;
+      const card = el("button", "ai-card " + key + (board.who === key ? " active" : ""));
+      card.type = "button";
+      card.append(el("div", "head", PEOPLE[key].icon + " " + PEOPLE[key].name));
+      const nums = el("div", "nums");
+      for (const [n, t] of [[pending, "할 일"], [done.length, "완료"]]) {
+        const d = el("div", "num"); d.append(el("b", "", String(n))); d.append(el("span", "", t)); nums.append(d);
+      }
+      card.append(nums);
+      card.append(el("div", "sub", "평균 응답 " + avg));
+      card.append(el("div", "sub", lastAt ? "마지막 답변 " + fmtTime(lastAt) : "아직 답변 없음"));
+      card.addEventListener("click", () => setFilter("who", board.who === key ? "all" : key));
+      box.append(card);
+    }
+  }
 
   function renderOffice() {
-    const list = $("office-list");
-    const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    renderSummary();
+    document.querySelectorAll("#filter-who button").forEach((b) => b.classList.toggle("active", b.dataset.who === board.who));
+    document.querySelectorAll("#filter-status button").forEach((b) => b.classList.toggle("active", b.dataset.status === board.status));
+    const list = $("board-tasks");
     list.textContent = "";
-    if (!officeItems.length) {
-      list.append(el("p", "empty muted", "지시를 보내면 답변이 여기에 표시돼요. (25초마다 확인)"));
+    const tasks = buildTasks(feedItems).filter((t) =>
+      (board.who === "all" || t.who.includes(board.who)) && (board.status === "all" || t.status === board.status));
+    if (!tasks.length) {
+      list.append(el("p", "empty muted", feedItems.length ? "조건에 맞는 업무가 없어요." : "아래에서 업무를 지시하면 여기에 쌓여요. (25초마다 갱신)"));
       return;
     }
-    for (const it of officeItems) {
-      const done = it.status === "done";
-      const card = el("div", "office-card" + (done ? "" : " pending"));
-      const p = PEOPLE[who(it.source)];
-      card.append(el("div", "q", "나 → " + (it.group_id ? "📢 모두에게" : p.name) + ": " + it.message));
-      card.append(el("div", "who", p.icon + " " + p.name));
-      card.append(el("div", "a", done ? it.reply : "답변을 기다리는 중…"));
-      let t = "보냄 " + fmtTime(it.created_at);
-      if (done) t += " · 답변 " + fmtTime(it.replied_at) + " (" + fmtElapsed(it.created_at, it.replied_at) + " 걸림)";
-      card.append(el("div", "time", t));
-      list.append(card);
+    const ST = { pending: "⏳ 대기 중", done: "✅ 완료", checked: "☑️ 확인함" };
+    for (const t of tasks) {
+      const row = el("div", "task" + (t.status === "checked" ? " is-checked" : ""));
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = t.status === "checked";
+      cb.disabled = t.status === "pending";
+      cb.title = t.status === "pending" ? "완료된 업무만 체크할 수 있어요" : "확인함";
+      cb.addEventListener("change", () => checkTask(t, cb.checked));
+      row.append(cb);
+      const l1 = el("div", "line1");
+      l1.append(el("span", "st " + t.status, ST[t.status]));
+      for (const w of t.who) l1.append(el("span", "ai " + w, PEOPLE[w].icon + " " + PEOPLE[w].name));
+      l1.append(el("span", "muted", "· " + t.label));
+      l1.append(el("span", "when", fmtTime(t.created_at)));
+      row.append(l1);
+      row.append(el("div", "title", t.title || ""));
+      if (t.kind === "meeting") row.append(el("div", "note", t.progress));
+      if (t.status === "pending") {
+        row.append(el("div", "note", fmtElapsed(t.created_at, new Date().toISOString()) + "째 진행 중"));
+      } else {
+        row.append(el("div", "note", "답변 " + fmtTime(t.replied_at) + " · " + fmtElapsed(t.created_at, t.replied_at) + " 걸림"));
+      }
+      if (t.reply) {
+        const opened = board.open.has(t.key);
+        const btn = el("button", "reply-toggle", opened ? "▾ 접기" : t.kind === "meeting" ? "▸ 회의 내용 보기" : "▸ 답변 보기");
+        btn.type = "button";
+        btn.addEventListener("click", () => { opened ? board.open.delete(t.key) : board.open.add(t.key); renderOffice(); });
+        row.append(btn);
+        if (opened) row.append(el("div", "reply", t.reply));
+      }
+      list.append(row);
     }
-    if (nearBottom || officeFirstRender) list.scrollTop = list.scrollHeight;
-    officeFirstRender = false;
   }
-  let officeFirstRender = true;
+
+  function setFilter(kind, value) {
+    board[kind] = value;
+    SS.setItem("board_" + kind, value);
+    renderOffice();
+  }
+
+  async function checkTask(task, checked) {
+    try {
+      await api("/api/muse-chat/check", { method: "POST", body: JSON.stringify({ ids: task.ids, checked }) });
+      for (const i of feedItems) if (task.ids.includes(i.id) && i.status === "done") i.checked = checked;
+      renderOffice();
+    } catch (err) {
+      if (err.message !== "unauthorized") alert("체크하지 못했어요: " + err.message);
+      renderOffice();
+    }
+  }
 
   async function sendOffice(e) {
     e.preventDefault();
@@ -155,7 +263,6 @@
         body: JSON.stringify({ message, target, channel: "web", meeting_turns: 1 }),
       });
       input.value = "";
-      officeFirstRender = true;
       await pollOffice();
     } catch (err) {
       if (err.message !== "unauthorized") alert("보내지 못했어요: " + err.message);
@@ -167,10 +274,10 @@
   async function pollOffice() {
     try {
       const { items } = await api("/api/agent-chat/feed");
-      officeItems = items.filter((i) => !inRoom(i));
+      feedItems = items;
       renderOffice();
-      // 화면에 띄운 완료 답변은 즉시 확인 처리(ack)
-      const ackIds = officeItems.filter((i) => i.status === "done" && !i.acked).map((i) => i.id);
+      // 업무 지시(web)로 보낸 완료 답변은 화면에 띄우면 확인 처리(ack)
+      const ackIds = items.filter((i) => !inRoom(i) && i.status === "done" && !i.acked).map((i) => i.id);
       if (ackIds.length) await api("/api/muse-chat/ack", { method: "POST", body: JSON.stringify({ ids: ackIds }) });
     } catch (_) { /* 다음 주기에 재시도 */ }
   }
@@ -362,6 +469,8 @@
     logout("");
   });
   $("office-form").addEventListener("submit", sendOffice);
+  document.querySelectorAll("#filter-who button").forEach((b) => b.addEventListener("click", () => setFilter("who", b.dataset.who)));
+  document.querySelectorAll("#filter-status button").forEach((b) => b.addEventListener("click", () => setFilter("status", b.dataset.status)));
   $("room-form").addEventListener("submit", sendRoom);
   submitOnEnter($("office-input"), $("office-form"));
   submitOnEnter($("room-input"), $("room-form"));
