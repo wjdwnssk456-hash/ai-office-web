@@ -146,7 +146,7 @@
         const st = it.status === "pending" ? "pending" : it.checked ? "checked" : "done";
         tasks.push({
           key: it.id, ids: [it.id], kind: "single", status: st,
-          who: [who(it.source)], title: it.message, reply: it.reply,
+          who: [who(it.source)], title: it.message, reply: it.reply, conclusion: it.reply,
           created_at: it.created_at, replied_at: it.replied_at,
           label: it.group_id ? "📢 모두에게" : channelOf(it) === "web" ? "업무 지시" : "채팅방",
         });
@@ -170,6 +170,7 @@
       m.reply = m.turns.filter((t) => t.status === "done")
         .map((t) => `[${t.turn_index}/${m.max}] ${PEOPLE[who(t.source)].name}: ${t.reply}`).join("\n\n");
       m.replied_at = finished ? last.replied_at : null;
+      m.conclusion = finished ? last.reply : "";
       m.progress = finished ? `${m.max}턴 완료` : `${last.turn_index}/${m.max}턴 · ${PEOPLE[who(last.source)].name} 차례`;
       m.label = "🤝 자동 회의";
     }
@@ -249,6 +250,12 @@
         btn.addEventListener("click", () => { opened ? board.open.delete(t.key) : board.open.add(t.key); renderOffice(); });
         row.append(btn);
         if (opened) row.append(el("div", "reply", t.reply));
+        if (t.status !== "pending" && t.conclusion && !(t.who.length === 1 && t.who[0] === "emma")) {
+          const fwd = el("button", "to-emma", "💻 Emma로 넘기기");
+          fwd.type = "button";
+          fwd.addEventListener("click", () => handToEmma(t));
+          row.append(fwd);
+        }
       }
       list.append(row);
     }
@@ -260,6 +267,25 @@
     h.hidden = t !== "emma" && t !== "all";
     h.textContent = t === "emma" ? (emmaOnline() ? EMMA_HINT_ON : EMMA_HINT_OFF) : t === "all" ? ALL_HINT() : "";
     if (typeof renderRoomControls === "function" && room) renderRoomControls();
+  }
+
+  // 완료된 기획/답변을 Emma(PC) 작업 지시로 옮겨 담기 (바로 보내지 않고 입력창에 채워 둠)
+  function handToEmma(t) {
+    const radio = document.querySelector('input[name="office-target"][value="emma"]');
+    if (radio) radio.checked = true;
+    updateHints();
+    const first = "@claude 아래 기획대로 작업해 줘.";
+    const head = `${first}\n\n[비서실 ${t.kind === "meeting" ? "회의 결론" : "답변"}] 주제: ${t.title}\n\n`;
+    let body = t.conclusion;
+    const room = 3900 - head.length;
+    if (body.length > room) body = body.slice(0, room - 20) + "\n…(이하 생략)";
+    const input = $("office-input");
+    input.value = head + body;
+    input.dispatchEvent(new Event("input"));
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus();
+    input.setSelectionRange(first.length, first.length);
+    input.scrollTop = 0;
   }
 
   function setFilter(kind, value) {

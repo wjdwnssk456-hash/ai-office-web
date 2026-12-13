@@ -144,6 +144,7 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .task .ai.pickle { color: var(--pickle-ink); }
 .task .when { margin-left: auto; color: var(--muted); }
 .task .title { grid-column: 2; font-size: 14.5px; white-space: pre-wrap; word-break: break-word; }
+.task .to-emma { grid-column: 2; justify-self: start; margin-top: 6px; border: 1px solid #1f6fb2; background: #dcefff; color: #1f6fb2; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .task .reply-toggle { grid-column: 2; justify-self: start; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .task .reply { grid-column: 2; white-space: pre-wrap; word-break: break-word; background: #faf9f5; border-radius: 10px; padding: 8px 10px; font-size: 14px; line-height: 1.55; }
 .task .note { grid-column: 2; font-size: 12px; color: var(--muted); }
