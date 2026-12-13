@@ -130,6 +130,11 @@
       card.append(el("div", "q", "나 → " + (it.to === "all" ? "📢 모두에게" : p.name) + ": " + it.message));
       card.append(el("div", "who", p.icon + " " + p.name));
       card.append(el("div", "a", it.reply || "답변을 기다리는 중…"));
+      if (it.sent_at) {
+        let t = "보냄 " + fmtTime(it.sent_at);
+        if (it.replied_at) t += " · 답변 " + fmtTime(it.replied_at) + " (" + fmtElapsed(it.sent_at, it.replied_at) + " 걸림)";
+        card.append(el("div", "time", t));
+      }
       list.append(card);
     }
     list.scrollTop = list.scrollHeight;
@@ -148,7 +153,7 @@
         method: "POST",
         body: JSON.stringify({ message, target, channel: "web", meeting_turns: 1 }),
       });
-      for (const it of items) officeLog.push({ id: it.id, message, target: who(it.source), to: target, reply: null });
+      for (const it of items) officeLog.push({ id: it.id, message, target: who(it.source), to: target, reply: null, sent_at: it.created_at });
       saveOffice();
       input.value = "";
       renderOffice();
@@ -168,10 +173,12 @@
         if (inRoom(it)) continue; // 채팅방 몫은 채팅방에서 처리
         let entry = mine.get(it.id);
         if (!entry) { // 다른 탭/창에서 보낸 지시도 표시
-          entry = { id: it.id, message: it.message, target: who(it.source), reply: null };
+          entry = { id: it.id, message: it.message, target: who(it.source), reply: null, sent_at: it.created_at };
           officeLog.push(entry);
         }
         entry.reply = it.reply;
+        entry.sent_at = entry.sent_at || it.created_at;
+        entry.replied_at = it.replied_at;
         ackIds.push(it.id); // 화면에 띄우면 즉시 ack
       }
       if (ackIds.length) {
@@ -286,7 +293,7 @@
         }
       }
       if (it.status === "done") {
-        chat.append(bubble(responder, it.reply, badge, it.replied_at));
+        chat.append(bubble(responder, it.reply, badge, it.replied_at, fmtElapsed(it.created_at, it.replied_at) + " 걸림"));
       }
     }
 
@@ -298,7 +305,7 @@
     if (nearBottom) scrollChat(true);
   }
 
-  function bubble(kind, text, badge, ts) {
+  function bubble(kind, text, badge, ts, extra) {
     const wrap = el("div", "msg " + kind);
     const body = el("div", "body");
     if (kind !== "me") {
@@ -309,6 +316,7 @@
     const meta = el("div", "meta");
     if (badge) meta.append(el("span", "turn-badge", badge));
     if (ts) meta.append(el("span", "", fmtTime(ts)));
+    if (extra) meta.append(el("span", "", "· " + extra));
     body.append(meta);
     wrap.append(body);
     return wrap;
@@ -340,6 +348,13 @@
   function fmtTime(iso) {
     const d = new Date(iso);
     return isNaN(d) ? "" : d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+  }
+  function fmtElapsed(fromIso, toIso) {
+    const sec = Math.max(0, Math.round((new Date(toIso) - new Date(fromIso)) / 1000));
+    if (!isFinite(sec)) return "";
+    if (sec < 60) return sec + "초";
+    const m = Math.floor(sec / 60), r = sec % 60;
+    return r ? `${m}분 ${r}초` : `${m}분`;
   }
   function scrollChat(force) {
     const chat = $("chat");
