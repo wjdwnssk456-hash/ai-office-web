@@ -11,9 +11,25 @@
   const PEOPLE = {
     muse: { name: "메타 뮤즈", icon: "🎨" },
     pickle: { name: "피클AI", icon: "🥒" },
+    emma: { name: "Emma(PC)", icon: "💻" },
   };
-  const who = (source) => (source === "pickle" ? "pickle" : "muse");
-  const targetName = (t) => (t === "all" ? "모두(뮤즈·피클)" : PEOPLE[t].name);
+  const who = (source) => (source === "pickle" || source === "emma" ? source : "muse");
+  const targetName = (t) => (t === "all" ? "모두" : PEOPLE[t].name);
+  // 서버가 알려 주는 에이전트별 마지막 확인 시각 / 켜짐 여부
+  let agentStatus = {};
+  const emmaOnline = () => !!(agentStatus.emma && agentStatus.emma.online);
+  const EMMA_HINT_ON = "💻 PC가 켜져 있어요. 1분 안에 Emma로 전달돼요. 앞에 @gpt, @gemini를 붙이면 그 에이전트가 받아요 (기본 @claude).";
+  const EMMA_HINT_OFF = "⚫ PC가 꺼져 있거나 브리지가 멈춰 있어요. 보내 두면 PC가 켜질 때 전달돼요.";
+  const ALL_HINT = () => emmaOnline()
+    ? "뮤즈·피클·Emma(PC)에게 같은 질문을 따로 보내요. 각자 답해요."
+    : "뮤즈·피클에게 같은 질문을 따로 보내요. 각자 답해요. (PC가 꺼져 있어 Emma는 제외)";
+  function ago(iso) {
+    if (!iso) return "기록 없음";
+    const sec = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+    if (sec < 60) return "방금";
+    if (sec < 3600) return Math.floor(sec / 60) + "분 전";
+    return Math.floor(sec / 3600) + "시간 전";
+  }
   // 항목을 보낸 화면: web(비서실 지시) / agent-room(채팅방). 예전 항목은 source로 추정
   const channelOf = (i) => i.channel || (i.source === "web" ? "web" : "agent-room");
   const inRoom = (i) => channelOf(i) === "agent-room";
@@ -179,7 +195,13 @@
       }
       card.append(nums);
       card.append(el("div", "sub", "평균 응답 " + avg));
-      card.append(el("div", "sub", lastAt ? "마지막 답변 " + fmtTime(lastAt) : "아직 답변 없음"));
+      card.append(el("div", "sub extra", lastAt ? "마지막 답변 " + fmtTime(lastAt) : "아직 답변 없음"));
+      const st = agentStatus[key] || {};
+      if (key === "emma") {
+        card.append(el("div", "sub status-line", st.online ? "🟢 PC 켜짐 · 확인 " + ago(st.last_seen) : "⚫ PC 꺼짐 · 마지막 확인 " + ago(st.last_seen)));
+      } else {
+        card.append(el("div", "sub", "마지막 확인 " + ago(st.last_seen)));
+      }
       card.addEventListener("click", () => setFilter("who", board.who === key ? "all" : key));
       box.append(card);
     }
@@ -232,6 +254,14 @@
     }
   }
 
+  function updateHints() {
+    const t = (document.querySelector('input[name="office-target"]:checked') || {}).value;
+    const h = $("office-hint");
+    h.hidden = t !== "emma" && t !== "all";
+    h.textContent = t === "emma" ? (emmaOnline() ? EMMA_HINT_ON : EMMA_HINT_OFF) : t === "all" ? ALL_HINT() : "";
+    if (typeof renderRoomControls === "function" && room) renderRoomControls();
+  }
+
   function setFilter(kind, value) {
     board[kind] = value;
     SS.setItem("board_" + kind, value);
@@ -273,8 +303,10 @@
 
   async function pollOffice() {
     try {
-      const { items } = await api("/api/agent-chat/feed");
+      const { items, agents } = await api("/api/agent-chat/feed");
       feedItems = items;
+      agentStatus = agents || {};
+      updateHints();
       renderOffice();
       // 업무 지시(web)로 보낸 완료 답변은 화면에 띄우면 확인 처리(ack)
       const ackIds = items.filter((i) => !inRoom(i) && i.status === "done" && !i.acked).map((i) => i.id);
@@ -302,8 +334,10 @@
     $("room-hint").textContent = meeting
       ? `뮤즈 → 피클 → 뮤즈 … 순서로 ${room.turns}턴 동안 회의해요 (약 ${Math.round(room.turns * 2.5)}분). 마지막 턴이 끝나면 자동으로 멈춰요.`
       : room.target === "all"
-        ? "뮤즈와 피클에게 같은 질문을 따로 보내요. 각자 답해요 (회의처럼 이어받지 않아요)."
-        : `${PEOPLE[room.target].name}에게 한 번 질문해요.`;
+        ? ALL_HINT()
+        : room.target === "emma"
+          ? (emmaOnline() ? EMMA_HINT_ON : EMMA_HINT_OFF)
+          : `${PEOPLE[room.target].name}에게 한 번 질문해요.`;
     $("room-input").placeholder = meeting
       ? `회의 주제를 입력하세요 (${room.turns}턴 자동 회의)`
       : `${targetName(room.target)}에게 물어볼 내용을 입력하세요`;
@@ -339,8 +373,10 @@
 
   async function pollRoom() {
     try {
-      const { items } = await api("/api/agent-chat/feed");
+      const { items, agents } = await api("/api/agent-chat/feed");
       room.items = items;
+      agentStatus = agents || agentStatus;
+      updateHints();
       renderChat();
       // 채팅방에 표시된 완료 답변은 확인 처리 (서버가 오래된 기록을 정리할 수 있도록)
       const ackIds = items
@@ -469,6 +505,7 @@
     logout("");
   });
   $("office-form").addEventListener("submit", sendOffice);
+  document.querySelectorAll('input[name="office-target"]').forEach((r) => r.addEventListener("change", updateHints));
   document.querySelectorAll("#filter-who button").forEach((b) => b.addEventListener("click", () => setFilter("who", b.dataset.who)));
   document.querySelectorAll("#filter-status button").forEach((b) => b.addEventListener("click", () => setFilter("status", b.dataset.status)));
   $("room-form").addEventListener("submit", sendRoom);

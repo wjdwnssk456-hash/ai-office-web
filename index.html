@@ -39,6 +39,7 @@
             <button type="button" data-who="all">전체</button>
             <button type="button" data-who="muse">🎨 뮤즈</button>
             <button type="button" data-who="pickle">🥒 피클</button>
+            <button type="button" data-who="emma">💻 Emma</button>
           </div>
           <div class="seg" id="filter-status">
             <button type="button" data-status="all">전체</button>
@@ -54,8 +55,10 @@
           <span class="label">대상</span>
           <label class="chip"><input type="radio" name="office-target" value="muse" checked><span>메타 뮤즈</span></label>
           <label class="chip"><input type="radio" name="office-target" value="pickle"><span>피클AI</span></label>
+          <label class="chip"><input type="radio" name="office-target" value="emma"><span>💻 Emma(PC)</span></label>
           <label class="chip"><input type="radio" name="office-target" value="all"><span>📢 모두에게</span></label>
         </div>
+        <p class="hint muted small" id="office-hint" hidden></p>
         <div class="input-row">
           <textarea id="office-input" rows="2" maxlength="4000" placeholder="업무 지시를 입력하세요"></textarea>
           <button type="submit" class="send">보내기</button>
@@ -86,6 +89,7 @@
           <div class="pills" id="room-target">
             <button type="button" class="pill" data-target="muse">메타 뮤즈</button>
             <button type="button" class="pill" data-target="pickle">피클AI</button>
+            <button type="button" class="pill" data-target="emma">💻 Emma</button>
             <button type="button" class="pill" data-target="all">📢 모두에게</button>
           </div>
         </div>

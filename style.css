@@ -9,6 +9,8 @@
   --pickle-ink: #0f7a5a;
   --muse: #ebe4ff;
   --muse-ink: #5b3fc4;
+  --emma: #dcefff;
+  --emma-ink: #1f6fb2;
   --accent: #2b5ce6;
   --radius: 16px;
 }
@@ -145,3 +147,20 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .task .reply-toggle { grid-column: 2; justify-self: start; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
 .task .reply { grid-column: 2; white-space: pre-wrap; word-break: break-word; background: #faf9f5; border-radius: 10px; padding: 8px 10px; font-size: 14px; line-height: 1.55; }
 .task .note { grid-column: 2; font-size: 12px; color: var(--muted); }
+
+/* Emma(PC) */
+.msg.emma .avatar, .msg.emma .bubble { background: var(--emma); }
+.msg.emma .bubble { border-top-left-radius: 4px; }
+.msg.emma .name, .task .ai.emma { color: var(--emma-ink); }
+.ai-card.emma { background: linear-gradient(180deg, var(--emma) 0, #fff 70%); }
+.status-line { margin-top: 2px; font-weight: 600; color: var(--ink); }
+#office-hint { margin: 0; }
+@media (max-width: 480px) {
+  .summary { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .ai-card { padding: 9px 8px; border-radius: 12px; }
+  .ai-card .head { font-size: 12.5px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ai-card .nums { gap: 8px; margin-bottom: 2px; }
+  .ai-card .num b { font-size: 18px; }
+  .ai-card .sub { font-size: 10.5px; line-height: 1.35; word-break: keep-all; }
+  .ai-card .sub.extra { display: none; }
+}
