@@ -5,7 +5,7 @@
 `emma send --to <에이전트> "<메시지>"` 로 Emma 에이전트에게 전달한다.
 에이전트는 작업을 마치면 muse_relay.py 로 결과를 비서실에 직접 보고한다.
 
-필요한 환경변수
+필요한 값 (환경변수 또는 ~/.ai-office.env 파일의 KEY=VALUE 줄)
   RELAY_URL          https://ai-office-relay-xxxx.onrender.com
   RELAY_SHARED_KEY   비서실 공용 키 (채팅·코드에 적지 말 것)
 선택
@@ -33,12 +33,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RELAY_TOOL = HERE / "muse_relay.py"
+sys.path.insert(0, str(HERE))
+import muse_relay  # noqa: E402  (~/.ai-office.env 를 읽어 환경변수로 채움)
 
 
 def env(name, default=None):
     v = os.environ.get(name, default)
     if v is None or v == "":
-        sys.exit(f"환경변수 {name} 가 필요합니다.")
+        sys.exit(f"{name} 가 필요합니다. 환경변수나 {muse_relay.ENV_FILE} 에 넣으세요.")
     return v
 
 
@@ -77,6 +79,9 @@ def build_message(item, task):
 def send_to_emma(agent, text, dry_run):
     cmd = shlex.split(os.environ.get("EMMA_CMD", "emma send --to {agent}").format(agent=agent), posix=(os.name != "nt"))
     exe = shutil.which(cmd[0])  # Windows의 emma.cmd 등도 찾기
+    if not exe and cmd[0] == "emma":
+        local = Path.home() / ".local" / "bin" / "emma"  # Emma 기본 설치 위치 (Linux/WSL)
+        exe = str(local) if local.exists() else None
     if not exe:
         raise RuntimeError(f"'{cmd[0]}' 명령을 찾을 수 없어요. EMMA_CMD를 확인하세요.")
     full = [exe] + cmd[1:] + [text]

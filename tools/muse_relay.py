@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """AI 비서실 릴레이 헬퍼 (표준 라이브러리만 사용).
 
-키는 환경변수 RELAY_SHARED_KEY 에서만 읽는다. 릴레이 주소는 RELAY_URL.
+키는 환경변수 RELAY_SHARED_KEY(없으면 ~/.ai-office.env 파일)에서 읽는다. 릴레이 주소는 RELAY_URL.
 
   python3 muse_relay.py signal  [--for muse|pickle]
   python3 muse_relay.py pending [--for muse|pickle]
@@ -19,13 +19,31 @@ import urllib.error
 import urllib.request
 
 MAX_FAILS = 3
+ENV_FILE = os.path.expanduser(os.environ.get("AI_OFFICE_ENV", "~/.ai-office.env"))
+
+
+def load_env_file():
+    """환경변수가 없으면 설정 파일(KEY=VALUE 줄)에서 읽는다. Emma가 띄운 에이전트처럼
+    셸 설정을 안 읽는 프로세스에서도 키를 쓸 수 있게 하기 위함."""
+    try:
+        with open(ENV_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except FileNotFoundError:
+        pass
+
+
+load_env_file()
 
 
 def call(method, path, body=None):
     base = os.environ.get("RELAY_URL", "").rstrip("/")
     key = os.environ.get("RELAY_SHARED_KEY", "")
     if not base or not key:
-        sys.exit("RELAY_URL 과 RELAY_SHARED_KEY 환경변수를 설정하세요.")
+        sys.exit("RELAY_URL 과 RELAY_SHARED_KEY 를 환경변수나 ~/.ai-office.env 에 설정하세요.")
     data = json.dumps(body).encode() if body is not None else None
     fails = 0
     while True:
