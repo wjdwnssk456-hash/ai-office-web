@@ -2,15 +2,16 @@
 """비서실 ↔ Emma 브리지 (내 PC에서 실행, 표준 라이브러리만 사용).
 
 60초마다 비서실 릴레이에서 'Emma' 대상 업무를 확인하고, 새 업무가 있으면
-`emma send --to <에이전트> "<메시지>"` 로 Emma 에이전트에게 전달한다.
+`emma send --as office --to <에이전트> --text -` 로 Emma 에이전트에게 전달한다.
 에이전트는 작업을 마치면 muse_relay.py 로 결과를 비서실에 직접 보고한다.
 
 필요한 값 (환경변수 또는 ~/.ai-office.env 파일의 KEY=VALUE 줄)
   RELAY_URL          https://ai-office-relay-xxxx.onrender.com
   RELAY_SHARED_KEY   비서실 공용 키 (채팅·코드에 적지 말 것)
 선택
-  EMMA_CMD           Emma로 보내는 명령 (기본: "emma send --to {agent}"; 메시지는 맨 뒤에 붙음)
-                     메시지 자리를 정하려면 {message} 사용. 예: "emma send --to {agent} --message {message}"
+  EMMA_SENDER        Emma에서 브리지가 쓰는 이름 (기본: office). 먼저 `emma join --as office` 로 가입
+  EMMA_CMD           Emma로 보내는 명령 (기본: "emma send --as {sender} --to {agent} --text -")
+                     '--text -' 로 끝나면 내용을 표준입력으로 넘김. {message} 자리에 직접 넣을 수도 있음
   EMMA_STDIN         1이면 메시지를 표준입력으로 전달
   EMMA_DEFAULT_AGENT 업무 앞에 @이름이 없을 때 받을 에이전트 (기본: claude)
   EMMA_AGENTS        @이름으로 고를 수 있는 에이전트 (기본: claude,gpt,gemini,claude-desktop)
@@ -33,6 +34,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# Emma CLI: emma send --as <보내는 이름> --to <받는 에이전트> --text <내용|->
+# 브리지는 Emma에 'office'(비서실) 이름으로 가입해서 보낸다: emma join --as office
+DEFAULT_EMMA_CMD = "emma send --as {sender} --to {agent} --text -"
 HERE = Path(__file__).resolve().parent
 RELAY_TOOL = HERE / "muse_relay.py"
 sys.path.insert(0, str(HERE))
@@ -80,17 +84,19 @@ def build_message(item, task):
 
 def send_to_emma(agent, text, dry_run):
     """EMMA_CMD 안에 {message}가 있으면 그 자리에, EMMA_STDIN=1이면 표준입력으로, 아니면 맨 뒤에 메시지를 넣는다."""
-    template = os.environ.get("EMMA_CMD", "emma send --to {agent}")
+    template = os.environ.get("EMMA_CMD", DEFAULT_EMMA_CMD)
     parts = shlex.split(template, posix=(os.name != "nt"))
-    use_stdin = os.environ.get("EMMA_STDIN", "") == "1"
+    # '--text -' 는 내용을 표준입력으로 받는다는 뜻 (긴 내용·줄바꿈도 안전)
+    use_stdin = os.environ.get("EMMA_STDIN", "") == "1" or parts[-2:] == ["--text", "-"]
+    sender = os.environ.get("EMMA_SENDER", "office")
     cmd = []
     placed = False
     for part in parts:
         if "{message}" in part:
-            cmd.append(part.replace("{message}", text).replace("{agent}", agent))
+            cmd.append(part.replace("{message}", text).replace("{agent}", agent).replace("{sender}", sender))
             placed = True
         else:
-            cmd.append(part.replace("{agent}", agent))
+            cmd.append(part.replace("{agent}", agent).replace("{sender}", sender))
     if not placed and not use_stdin:
         cmd.append(text)
     exe = shutil.which(cmd[0])  # Windows의 emma.cmd 등도 찾기

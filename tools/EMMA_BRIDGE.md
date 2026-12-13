@@ -1,7 +1,7 @@
 # 비서실 ↔ Emma 브리지 설치 (WSL2 / Linux)
 
 폰에서 비서실에 `💻 Emma(PC)` 대상으로 업무를 보내면, PC의 브리지가 60초마다 확인해서
-`emma send --to <에이전트>` 로 Emma 에이전트(@claude, @gpt, @gemini)에게 전달합니다.
+`emma send --as office --to <에이전트> --text -` 로 Emma 에이전트(@claude, @gpt, @gemini)에게 전달합니다.
 에이전트는 작업 후 `muse_relay.py reply` 로 결과를 비서실에 직접 보고합니다.
 
 - 업무 앞에 `@gpt`, `@gemini`를 붙이면 그 에이전트가 받고, 없으면 `@claude`가 받습니다.
@@ -31,6 +31,16 @@ read -rsp "RELAY_SHARED_KEY: " K; echo; printf 'RELAY_URL=https://ai-office-rela
 도구들은 환경변수가 없으면 이 파일(`~/.ai-office.env`)에서 키를 읽습니다. Emma가 띄운 에이전트도 같은 파일을 읽어서 보고할 수 있습니다.
 비밀값은 Emma 채팅이나 에이전트에게 붙여넣지 마세요.
 
+## 3-2. Emma에 'office'(비서실) 이름으로 가입 (한 번만)
+브리지는 Emma에 `office`라는 이름으로 메시지를 보냅니다.
+```bash
+/root/.local/bin/emma join --as office --timeout 300
+```
+기다리는 동안 Emma 웹/앱에서 office의 가입 요청을 승인합니다. 또는 다른 WSL(root) 창에서:
+```bash
+/root/.local/bin/emma admin approve --name office --local
+```
+
 ## 4. 시험
 ```bash
 cd ~/ai-office
@@ -40,7 +50,7 @@ python3 emma_bridge.py --once --dry-run
 대시보드에서 Emma에게 업무를 하나 보낸 뒤 실행하면 `[dry-run] [.../emma, send, --to, claude, ...]`가 출력됩니다.
 `emma`는 PATH에 없어도 `~/.local/bin/emma`를 자동으로 찾습니다. 다른 위치라면:
 ```bash
-echo 'EMMA_CMD=/전체/경로/emma send --to {agent}' >> ~/.ai-office.env
+echo 'EMMA_CMD=/전체/경로/emma send --as {sender} --to {agent} --text -' >> ~/.ai-office.env
 ```
 
 ## 5. 실행
